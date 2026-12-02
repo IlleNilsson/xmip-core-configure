@@ -1002,6 +1002,28 @@ identifier, or under the identifier alone where it gives none (the owner,
 name = "order-{message}.edi"
 ```
 
+**Every Send Location that writes a named thing names it so** (ADR-0024,
+amendment 2026-12-02): FTP, SFTP, SMB, NFS, WebDAV, S3, Google Cloud
+Storage and Azure Blob by `file.name`, the same `name` pattern or the
+identifier. Their address names the server — FTP's with its directory —
+the endpoint or, for WebDAV, the collection, and their settings where each
+Message goes: SMB's `share`, NFS's `export`, and the object stores'
+`bucket` or `container` with the `prefix` each name is put under, which a
+Receive Location takes from too. Until 2026-12-02 SMB, NFS, WebDAV and the
+object stores wrote every Message under their endpoint's or server's
+address, each over the one before, and FTP and SFTP took no pattern.
+
+```toml
+[[applications.send_ports]]
+name = "Billing"
+address = "aws-s3://https://s3.eu-north-1.amazonaws.com"
+[applications.send_ports.settings]
+region = "eu-north-1"
+bucket = "billing"
+prefix = "out/"                  # out/order-1001.edi, for order-1001.edi dropped in
+name = "order-{message}.edi"     # out/order-<identifier>.edi, for one received otherwise
+```
+
 **`mutual-tls` over tcp.** A tcp Receive Location whose settings say
 `tls = true` terminates TLS on every connection: it presents the node's
 `[provision.receive]` certificate and, where that table gives `anchors`,
