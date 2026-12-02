@@ -557,7 +557,10 @@ connect_retransmissions = 1                 # how often an unanswered SYN goes a
   Storage node one of several, how often a primary says it is there to an
   idle standby (100 ms), how long it waits to hear from another — a
   standing asked, its primary's next write or beat — and how often a
-  primary asks the others what they are (1 s), and how many bytes of each
+  primary asks the others what they are (1 s), which is also the least
+  time between two rounds of asking them again for a node's certificate
+  none of them presented, as one asks to follow (ADR-0056, amendment
+  2026-12-02), and how many bytes of each
   database's writes a primary
   keeps for a standby behind it (64 MiB); one further behind is copied whole
   ([built, in the assembled service](../../../../doc/architecture/estate-map.md#storage-standby)).
