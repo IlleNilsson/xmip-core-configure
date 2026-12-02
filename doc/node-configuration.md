@@ -440,6 +440,9 @@ storage_pass_over = "5s"                    # how long one that did not answer w
 storage_wait = "1m"                         # the longest a Storage node holds one node's wait
 storage_unwaited = 16384                    # of what no node waits on, how many a Storage node keeps
 storage_writer_kept = 16777216              # the bytes of what it wrote a Storage node's writer keeps
+storage_connections = 1024                  # connections the node's own Storage node answers at once
+storage_handshakes = 64                     # of them in their handshake at once
+storage_handshake = "5s"                    # how long a handshake with it may take in all
 local_timeout = "2s"                        # how long a call to the local endpoint waits
 operate_connections = 256                   # connections each operate listener answers at once
 operate_handshakes = 32                     # of them in their handshake at once
@@ -447,13 +450,15 @@ operate_handshake = "10s"                   # how long a handshake may take in a
 operate_act = "1s"                          # how long a door holds an act's asker
 sync_beat = "1s"                            # how often an idle sync link says it is alive
 sync_silence = "3s"                         # how long a sync link may say nothing
-sync_handshake = "5s"                       # the most a sync link's handshake waits
+sync_handshake = "5s"                       # how long a sync link's handshake may take
 sync_watch = "50ms"                         # how often a waiting read looks whether it ends
 sync_connect = "2s"                         # the most a connect to a member waits
 sync_write = "10s"                          # the most a write waits on a node not reading
 sync_retry = "50ms"                         # the first wait before a member is tried again
 sync_retry_most = "1s"                      # the longest wait before it is tried again
 sync_follow = "1m"                          # how often the members are read again
+sync_connections = 256                      # connections the sync listener answers at once
+sync_handshakes = 32                        # of them in their handshake at once
 connect_retransmit = "1s"                   # a connect's wait for an answer before its SYN goes again
 connect_retransmissions = 1                 # how often an unanswered SYN goes again, 0 to 8
 ```
@@ -581,6 +586,22 @@ connect_retransmissions = 1                 # how often an unanswered SYN goes a
   their hand-on; 0 to 68,719,476,736; 0 keeps none, each read every
   write). Past that, the first kept is let go and read again by the next
   write that asks (ADR-0018, amendment 2026-11-15).
+- **`storage_connections`**, **`storage_handshakes`** and
+  **`storage_handshake`**: on a node that serves its own Storage node at
+  `[storage] listen`, what bounds that listener against a peer that holds
+  it up rather than asks it anything, as the operate keys below bound an
+  operate listener: a connection past either count is closed as it is
+  accepted, and a handshake not done within `storage_handshake` in all —
+  however it is read, a byte at a time included — is cut before a request
+  is read. While it closes connections past a count, the node's
+  `<node>/storage` says so. 1,024 connections, since a node holds one for
+  each of its threads asking at once — its receive, send and work pools —
+  and so does every node of the cluster; 64 in their handshake, since a
+  node opens its connections one at a time as its threads need them; and
+  five seconds, a node's own wait on a Storage node (`storage_timeout`).
+  Until 2026-12-02 its listener took every connection on a thread of its
+  own, its handshake unbounded (the outside review of 2026-11-28, on unbounded
+  accepts; ADR-0031, amendment 2026-12-02).
 - **`local_timeout`**: how long a surface's call to the node's local
   endpoint waits — decided by the owner, 2026-10-13: *a local call waits at
   most a set time — `[tuning]`, default 2 s — then says the node did not
@@ -594,20 +615,30 @@ connect_retransmissions = 1                 # how often an unanswered SYN goes a
   accepted, and a handshake not done within `operate_handshake` in all —
   however it is read, a byte at a time included — is cut. The handshake's
   default is the web host's secure listener's own bound
-  (`secure_listener::HANDSHAKE_WITHIN`).
+  (`secure_listener::HANDSHAKE_WITHIN`). The counts and the bounded
+  handshake are the estate's one, every listener of Xmip's own parts
+  bounded by them (`net::accepting`, `tls::bounded`; ADR-0031, amendment
+  2026-12-02).
 - **`operate_act`**: how long this node, as the door an operator's act is
   asked at, holds the asker's call while the node it is asked of takes it
   through Xmip Storage (ADR-0014, amendment 2026-11-13); past it the asker
   is told the act is *asked*, and its node takes it as soon as it runs.
-- **`sync_beat`** to **`sync_follow`**: the bounds the sync plane runs by
-  (`xmip-core-cluster`'s `sync`; ADR-0065 and ADR-0067, amendments
+- **`sync_beat`** to **`sync_handshakes`**: the bounds the sync plane runs
+  by (`xmip-core-cluster`'s `sync`; ADR-0065 and ADR-0067, amendments
   2026-11-13): how often an idle link beats and how long silence is taken
   for a broken link, the bounds on a link's handshake, connect and write,
   how often a waiting read looks whether its side ends, the waits before a
   member that could not be reached is tried again — doubled each time from
   `sync_retry` up to `sync_retry_most` — and how often the members are
-  read again when nothing says they changed. No node joins the sync plane
-  from its configuration yet; the keys are read and held.
+  read again when nothing says they changed. The sync listener is bounded
+  as an operate listener is: at most `sync_connections` at once (256: each
+  other member links once), `sync_handshakes` of them in their handshake
+  (32), a connection past either closed as it is accepted and the first of
+  a run told to the node's audit, and a handshake it answers done within
+  `sync_handshake` in all, however it is read; a node linking to another
+  waits `sync_handshake` on each read (ADR-0031, amendment 2026-12-02). No
+  node joins the sync plane from its configuration yet; the keys are read
+  and held.
 - **`connect_retransmit`** and **`connect_retransmissions`**: how every
   TCP connect the node's process makes — to a Storage node, another
   member, a Send Location's far end — sends a SYN nobody answered again:
