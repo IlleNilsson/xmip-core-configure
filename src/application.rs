@@ -120,6 +120,30 @@ impl XmipApplication {
         }
     }
 
+    /// Whether `destination` takes large Messages, as this design's Send
+    /// Ports and Send Port Groups say ([`port::takes_large`]).
+    #[must_use]
+    pub fn takes_large(&self, destination: &Subscriber) -> bool {
+        port::takes_large(destination, &self.send_ports, &self.send_port_groups)
+    }
+
+    /// Whether its Receive Location `location` takes large Messages, as
+    /// its Receive Port says too ([`port::receives_large`]).
+    #[must_use]
+    pub fn receives_large(&self, location: &str) -> bool {
+        self.receive_locations
+            .iter()
+            .find(|design| design.name == location)
+            .is_some_and(|design| {
+                let at = design.receive_port.as_deref();
+                let port = self
+                    .receive_ports
+                    .iter()
+                    .find(|port| Some(port.name.as_str()) == at);
+                port::receives_large(port.is_some_and(|port| port.allow_large_message), design)
+            })
+    }
+
     fn declares_send_port(&self, name: &str) -> bool {
         self.send_ports.iter().any(|port| port.name == name)
     }

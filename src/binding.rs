@@ -35,8 +35,10 @@ use crate::port::{DesignedReceiveLocation, DesignedSendPort};
 use crate::section::ApplicationSection;
 use crate::{ConfiguredLocation, WorkProcessConfiguration, XmipConfigurationDocument};
 
+mod bound_receive_port;
 mod bound_work_process;
 
+pub use bound_receive_port::BoundReceivePort;
 pub use bound_work_process::BoundWorkProcess;
 
 /// `[[applications]]`: one Xmip Application this node runs, the section of
@@ -69,20 +71,6 @@ pub struct BoundLocation {
     pub node: String,
     #[serde(flatten)]
     pub location: ConfiguredLocation,
-}
-
-/// A Receive Port of a bound Application, with the Receive Locations at it
-/// this node takes, as designed: their depth.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BoundReceivePort {
-    /// The Application that declares it.
-    pub application: String,
-    pub name: String,
-    /// The Correlation its Streams are spread over end to end, where
-    /// it names one (`crate::correlation`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub correlation: Option<String>,
-    pub receive_locations: Vec<DesignedReceiveLocation>,
 }
 
 /// What one node runs of the Applications it binds.
@@ -289,6 +277,7 @@ pub fn bind(
                     application: name.clone(),
                     name: port.name.clone(),
                     correlation: port.correlation.clone(),
+                    allow_large_message: port.allow_large_message,
                     receive_locations: at,
                 });
             }

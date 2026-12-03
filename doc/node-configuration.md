@@ -435,6 +435,8 @@ work_scan = "1s"                            # how often the Work Processes' queu
 failed_window = 100                         # oldest failed Messages kept per Send Port, 1 to 10000
 send_chunks_per_thread = 16                 # 1 to 65536
 # whole_chunks = 768                        # one Message held whole, 1 to 1048576; left out, the byte budget
+large_threads = 4                           # large Messages carried and sent at once, 1 to 4096
+large_chunks_per_thread = 16                # 1 to 65536
 stream_stall = "100ms"                      # how long a send taking nothing holds its Stream's others back
 storage_timeout = "5s"                      # each connect and read to a Storage node
 storage_pass_over = "5s"                    # how long one that did not answer waits its turn
@@ -525,20 +527,34 @@ connect_retransmissions = 1                 # how often an unanswered SYN goes a
   chunks, what reading it holds, measured at a little over five; one
   whose transport gathers the whole Message holds all of it, and waits for
   room where others hold the rest (`runtime-model.md` section 10).
-- **`whole_chunks`**: the ceiling of one Message a step that must hold it
-  whole takes — a bound schema, a path language over the whole document, a
-  transport that gathers its body — in chunks, as the budgets above are
-  counted. Left out, the smaller of the node's two byte budgets, its
+- **`whole_chunks`**: the node's ceiling, in chunks, as the budgets above
+  are counted: the most of one Message a step that must hold it whole
+  takes — a bound schema, a path language over the whole document, a
+  transport that gathers its body — and the size above which a Message is
+  large. Left out, the smaller of the node's two byte budgets, its
   carries' and its sends', so one Message held whole fits either: 768
   chunks, about 49 MB, on a machine of 24 hardware threads by default, and
-  less where the budgets are set lower. A Message streams through a node
-  whatever its size; above the ceiling, a Receive Location whose steps
-  read it whole refuses it in words before its sender is told, audited as
-  a refusal, and a Send Location whose transport gathers fails it in
-  words, its Journey Failed for an operator's Retry or Dismiss
-  (`runtime-model.md` section 3, *Nothing above the ceiling is held whole*;
-  ADR-0018, amendment 2026-12-02). Open problem 256 lifts it for a
-  Location that takes large Messages.
+  less where the budgets are set lower. A Receive Location that takes no
+  large Messages reads no more of one than its ceiling and a byte, and
+  refuses it in words before its sender is told, audited as a refusal; no
+  large Message matches a Send Port that takes none, and one nothing takes
+  is a Dead Message saying why. A Location and Port that take large
+  Messages (`allow_large_message`, in the Application) lift the ceiling:
+  they stream a Message whatever its size, and a step there that would
+  still hold one whole refuses it in words, as the ceiling's own
+  (`runtime-model.md` section 3, *Nothing above the ceiling is held
+  whole*; ADR-0018, amendments 2026-12-02 and 2026-12-03).
+- **`large_threads`** and **`large_chunks_per_thread`**: the node's large
+  lane, beside its Receive Locations' pools and its Send pool. Every
+  Message of a Location or Port that takes large Messages, small ones too,
+  is carried and sent in it: at most `large_threads` at once each way, 4
+  by default whatever the machine, holding at most
+  `large_chunks_per_thread` chunks each on average, 16 by default, or the
+  few chunks one Message holds where that is more. A large Message
+  streams, so it holds no more than any other; the lane keeps it from
+  waiting ahead of the small ones, and them ahead of it (ADR-0018,
+  amendment 2026-12-03; ADR-0031, amendment 2026-12-03). The defaults are
+  drafts for the owner.
 - **`stream_stall`**: how long a send of a fan-out that takes no chunk of
   its Stream holds the sends of the same Stream ahead of it back before
   they leave it behind, to read what it missed from Xmip Storage once it

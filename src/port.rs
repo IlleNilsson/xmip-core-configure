@@ -6,12 +6,14 @@
 //! ```toml
 //! [[xmip_applications.receive_ports]]
 //! name = "Invoices"
+//! allow_large_message = true        # its Locations may take large Messages
 //!
 //! [[xmip_applications.receive_locations]]
 //! name         = "InvoicesHttp"
 //! receive_port = "Invoices"         # a Location without a Port is refused
 //! depth        = "light"            # transfer | light | context
 //! requires     = ["firewall-party-x"]  # what a node taking it declares
+//! allow_large_message = true        # over the node's ceiling, streamed
 //!
 //! [[xmip_applications.send_ports]]
 //! name            = "ErpOut"
@@ -19,6 +21,7 @@
 //! retry           = { attempts = 3, backoff = "5s" }  # on the active Location
 //! failover        = "next"          # next | none
 //! correlation = "PerParty"      # one at a time per key, as the set says
+//! allow_large_message = true        # its Send Locations take its switch
 //! ```
 //!
 //! A Receive Location names its Receive Port and states its processing depth
@@ -33,10 +36,25 @@
 //! capabilities a node must declare to take it, [`REQUIRES`]: only a node
 //! serving its stage and declaring each of them takes it (`crate::placed`).
 //! A word a key does not have is refused as the Application is read.
+//!
+//! **A Receive Location, a Receive Port and a Send Port say whether they
+//! take large Messages**, [`ALLOW_LARGE_MESSAGE`], off where they say
+//! nothing (open problem 256; the owner, 2026-12-02: *What if we would have
+//! a switch, like Allow Large Message. Such a switch would allow large
+//! messages*). A large Message is one over the node's ceiling, `[tuning]
+//! whole_chunks`. A Receive Location takes one only where its Receive Port
+//! takes them too, and one switched at a Port that is not is a problem of
+//! the Application; a Send Port's Send Locations take its switch; a Send
+//! Port Group takes them where every Port in it does ([`takes_large`]). The
+//! runtime refuses at start a switched one whose steps do not all stream,
+//! carries and sends its large Messages in a lane of their own, and routes
+//! a large Message only to a destination that takes them.
 
+use route::Subscriber;
 use serde::{Deserialize, Serialize};
 
 use crate::LocationSettings;
+use crate::application::SendPortGroup;
 use crate::step::Attached;
 
 /// A Receive Port as designed: its name, what it attaches
@@ -59,6 +77,10 @@ pub struct DesignedReceivePort {
     pub demote: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debatch: Option<String>,
+    /// Whether its Receive Locations may take large Messages
+    /// ([`ALLOW_LARGE_MESSAGE`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_large_message: bool,
 }
 
 /// A Work Process as designed: its name, the compiled unit that is its
@@ -90,6 +112,68 @@ pub struct DesignedWorkProcess {
 /// (`node::Capability::node_capabilities`; ADR-0056, amendment 2026-11-24).
 /// Never a node's name: which node takes the work is placement's.
 pub const REQUIRES: &str = "requires";
+
+/// The key a Receive Location, a Receive Port and a Send Port say under
+/// whether they take large Messages, those over the node's ceiling:
+/// `true`, or off where it says nothing (open problem 256).
+pub const ALLOW_LARGE_MESSAGE: &str = "allow_large_message";
+
+/// What a designed Port's or Location's keys mean, in the words an
+/// editor's hover and a designer show beside the key (`xmip-core-operate`'s
+/// `design::keys`), as [`crate::ConfiguredLocation::MEANINGS`] says a
+/// Location's.
+pub const MEANINGS: [(&str, &str); 1] = [(
+    ALLOW_LARGE_MESSAGE,
+    "Whether it takes large Messages, those over the node's ceiling ([tuning] \
+     whole_chunks). Off, the default: a Receive Location refuses one before its sender \
+     is told, and routing never sends one to this Send Port; one nothing takes is a Dead \
+     Message saying why. On: it streams a Message whatever its size, and the node \
+     refuses to start it where a step it configures holds a Message whole — a \
+     Correlation keyed on the content, a Send Location whose transport gathers. Routing \
+     reads nothing of a large Message's content, so a filter on it declines, saying why. \
+     Every Message it takes, small ones too, takes the node's large lane ([tuning] \
+     large_threads, large_chunks_per_thread), apart from the rest. A Receive Location \
+     takes them only where its Receive Port does too; a Send Port's Send Locations take \
+     its switch; a Send Port Group takes them where every Port in it does.",
+)];
+
+/// Whether `destination` takes large Messages, among `send_ports` and
+/// `groups`: a Send Port switched on, or a Send Port Group of one Port at
+/// least, every Port in it switched on. A Work Process takes none (open
+/// problem 256): routing sends a Message over the node's ceiling only
+/// where this holds.
+#[must_use]
+pub fn takes_large(
+    destination: &Subscriber,
+    send_ports: &[DesignedSendPort],
+    groups: &[SendPortGroup],
+) -> bool {
+    let port = |name: &str| {
+        send_ports
+            .iter()
+            .any(|port| port.name == name && port.allow_large_message)
+    };
+    match destination {
+        Subscriber::SendPort(name) => port(name),
+        Subscriber::SendGroup(name) => {
+            groups
+                .iter()
+                .find(|group| &group.name == name)
+                .is_some_and(|group| {
+                    !group.send_ports.is_empty() && group.send_ports.iter().all(|one| port(one))
+                })
+        }
+        Subscriber::WorkProcess(_) => false,
+    }
+}
+
+/// Whether the Receive Location `location` takes large Messages at a
+/// Receive Port that says `port` of them: only where both say so, the one
+/// rule a design and a binding ask (open problem 256).
+#[must_use]
+pub const fn receives_large(port: bool, location: &DesignedReceiveLocation) -> bool {
+    port && location.allow_large_message
+}
 
 /// How far Xmip interprets the content (`runtime-model.md` section 7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,6 +236,10 @@ pub struct DesignedReceiveLocation {
     /// The Node capabilities a node must declare to take it ([`REQUIRES`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
+    /// Whether it takes large Messages, where its Receive Port does too
+    /// ([`ALLOW_LARGE_MESSAGE`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_large_message: bool,
 }
 
 /// `retry`: how often the active Send Location is tried again, and how long
@@ -193,6 +281,10 @@ pub struct DesignedSendPort {
     /// The Node capabilities a node must declare to take it ([`REQUIRES`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
+    /// Whether it takes large Messages, its Send Locations with it
+    /// ([`ALLOW_LARGE_MESSAGE`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_large_message: bool,
 }
 
 /// What a Port or Location as designed attaches.
@@ -234,13 +326,20 @@ pub(crate) fn receive_problems(
             None => problems.push(format!(
                 "the Receive Location '{name}' of '{application}' names no receive_port"
             )),
-            Some(port) if !receive_ports.iter().any(|declared| &declared.name == port) => {
-                problems.push(format!(
+            Some(port) => match receive_ports.iter().find(|declared| &declared.name == port) {
+                None => problems.push(format!(
                     "the Receive Location '{name}' of '{application}' names the Receive Port \
                      '{port}', which the Application does not declare"
-                ));
-            }
-            Some(_) => {}
+                )),
+                Some(declared) if location.allow_large_message && !declared.allow_large_message => {
+                    problems.push(format!(
+                        "the Receive Location '{name}' of '{application}' takes large Messages \
+                         and its Receive Port '{port}' does not; set {ALLOW_LARGE_MESSAGE} on \
+                         both, or on neither"
+                    ));
+                }
+                Some(_) => {}
+            },
         }
         if location.depth.is_none() {
             problems.push(format!(
@@ -369,5 +468,87 @@ correlation = "PerParty"
                 "{to}"
             );
         }
+    }
+
+    /// `INVOICES` with `allow_large_message = true` on the Receive Port,
+    /// the Receive Location and the Send Port where each says so.
+    fn switched(port: bool, location: bool, send: bool) -> String {
+        let on = |at: bool, after: &str| {
+            if at {
+                format!("{after}\nallow_large_message = true")
+            } else {
+                after.to_string()
+            }
+        };
+        INVOICES
+            .replace(
+                "[[receive_ports]]\nname = \"Invoices\"",
+                &on(port, "[[receive_ports]]\nname = \"Invoices\""),
+            )
+            .replace("depth = \"light\"", &on(location, "depth = \"light\""))
+            .replace(
+                "correlation = \"PerParty\"",
+                &on(send, "correlation = \"PerParty\""),
+            )
+    }
+
+    #[test]
+    fn the_switch_is_off_where_it_says_nothing_and_reads_on_each_of_the_three() {
+        let off = parse_application(INVOICES).expect("reads");
+        assert!(!off.receive_ports[0].allow_large_message);
+        assert!(!off.receive_locations[0].allow_large_message);
+        assert!(!off.send_ports[0].allow_large_message);
+        let written = toml::to_string(&off.send_ports[0]).expect("writes");
+        assert!(!written.contains(super::ALLOW_LARGE_MESSAGE), "{written}");
+
+        let on = parse_application(&switched(true, true, true)).expect("reads");
+        assert!(on.problems().is_empty(), "{:?}", on.problems());
+        assert!(on.receive_ports[0].allow_large_message);
+        assert!(on.receive_locations[0].allow_large_message);
+        assert!(on.send_ports[0].allow_large_message);
+        // A Receive Port may take them while a Location at it does not.
+        let port_only = parse_application(&switched(true, false, false)).expect("reads");
+        assert!(
+            port_only.problems().is_empty(),
+            "{:?}",
+            port_only.problems()
+        );
+    }
+
+    #[test]
+    fn a_location_taking_large_messages_at_a_port_that_does_not_is_refused() {
+        let problems = parse_application(&switched(false, true, false))
+            .expect("reads")
+            .problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("takes large Messages and its Receive Port 'Invoices' does not"),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn a_send_port_or_a_group_of_switched_ports_takes_large_messages_a_work_process_never() {
+        use route::Subscriber;
+
+        let application = parse_application(&format!(
+            "{}\n[[send_ports]]\nname = \"Archive\"\nallow_large_message = true\n\n\
+             [[send_ports]]\nname = \"Small\"\n\n\
+             [[send_port_groups]]\nname = \"Large\"\nsend_ports = [\"ErpOut\", \"Archive\"]\n\n\
+             [[send_port_groups]]\nname = \"Mixed\"\nsend_ports = [\"Archive\", \"Small\"]\n\n\
+             [[send_port_groups]]\nname = \"Empty\"\n",
+            switched(false, false, true)
+        ))
+        .expect("reads");
+        let takes = |to: Subscriber| {
+            super::takes_large(&to, &application.send_ports, &application.send_port_groups)
+        };
+        assert!(takes(Subscriber::SendPort("ErpOut".to_string())));
+        assert!(!takes(Subscriber::SendPort("Small".to_string())));
+        assert!(!takes(Subscriber::SendPort("Undeclared".to_string())));
+        assert!(takes(Subscriber::SendGroup("Large".to_string())));
+        assert!(!takes(Subscriber::SendGroup("Mixed".to_string())));
+        assert!(!takes(Subscriber::SendGroup("Empty".to_string())));
+        assert!(!takes(Subscriber::WorkProcess("Approval".to_string())));
     }
 }

@@ -48,6 +48,23 @@ From `module/platform/configure/src/application.rs` (`XmipApplication`) and
   ADR-0066, amendments 2026-10-22). A Receive Port may name one too. It
   may name the Node capabilities it `requires`, as a Work Process and a
   Send Port may.
+- **`allow_large_message`**, on a Receive Port, a Receive Location and a
+  Send Port, `false` where it says nothing: whether it takes large
+  Messages, over the node's ceiling (`[tuning] whole_chunks`,
+  `node-configuration.md`). A Receive Location takes them only where it
+  and its Port both say so; a Send Location takes its Send Port's switch,
+  and a Send Port Group takes them where every Port it holds does. Off, a
+  Location refuses a large Message in words before its sender is told, and
+  no large Message matches a Port that takes none: one nothing takes is a
+  Dead Message saying why. On, the Location or Port streams a Message
+  whatever its size, in the node's large lane, and a node refuses to
+  start it where a step it configures must hold a Message whole — a
+  Correlation keyed on its content, a Send Location whose transport
+  gathers. Routing reads nothing of a large Message's content: a filter
+  on it declines, saying why (`runtime-model.md` sections 3 and 9;
+  ADR-0018, amendment 2026-12-03; the owner, 2026-12-02: *What if we would
+  have a switch, like Allow Large Message. Such a switch would allow large
+  messages*).
 - **`[[xmip_applications.work_processes]]`**: the Work Processes a
   Subscription may route to, by `name`, each naming the `correlation`
   its Messages pass it by where it names one. Its flow is a compiled Work
@@ -151,6 +168,8 @@ it, at startup phase 3:
 - a name declared twice in one list, or a Subscription id used twice;
 - a Receive Location without its `receive_port`, naming one the Application
   does not declare, or without its `depth`;
+- a Receive Location that takes large Messages at a Receive Port that
+  takes none;
 - a retry of no attempts or a backoff that is not a duration, and a Send
   Location named empty or twice;
 - a Send Port Group holding a Send Port the Application does not declare;

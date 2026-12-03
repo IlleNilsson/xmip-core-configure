@@ -66,7 +66,7 @@ pub use operate::OperateConfiguration;
 pub use party::{PartyConfiguration, PartyIdentity};
 pub use port::{
     Depth, DesignedReceiveLocation, DesignedReceivePort, DesignedSendPort, DesignedWorkProcess,
-    Failover, OnFailure, Retry,
+    Failover, OnFailure, Retry, takes_large,
 };
 pub use section::{ApplicationSection, applications};
 pub use service::{DEFAULT_DATA, ServiceConfiguration, ShortName};
