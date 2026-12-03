@@ -434,6 +434,7 @@ work_threads_per_hardware_thread = 2        # 1 to 64
 work_scan = "1s"                            # how often the Work Processes' queues are read
 failed_window = 100                         # oldest failed Messages kept per Send Port, 1 to 10000
 send_chunks_per_thread = 16                 # 1 to 65536
+# whole_chunks = 768                        # one Message held whole, 1 to 1048576; left out, the byte budget
 stream_stall = "100ms"                      # how long a send taking nothing holds its Stream's others back
 storage_timeout = "5s"                      # each connect and read to a Storage node
 storage_pass_over = "5s"                    # how long one that did not answer waits its turn
@@ -524,6 +525,20 @@ connect_retransmissions = 1                 # how often an unanswered SYN goes a
   chunks, what reading it holds, measured at a little over five; one
   whose transport gathers the whole Message holds all of it, and waits for
   room where others hold the rest (`runtime-model.md` section 10).
+- **`whole_chunks`**: the ceiling of one Message a step that must hold it
+  whole takes — a bound schema, a path language over the whole document, a
+  transport that gathers its body — in chunks, as the budgets above are
+  counted. Left out, the smaller of the node's two byte budgets, its
+  carries' and its sends', so one Message held whole fits either: 768
+  chunks, about 49 MB, on a machine of 24 hardware threads by default, and
+  less where the budgets are set lower. A Message streams through a node
+  whatever its size; above the ceiling, a Receive Location whose steps
+  read it whole refuses it in words before its sender is told, audited as
+  a refusal, and a Send Location whose transport gathers fails it in
+  words, its Journey Failed for an operator's Retry or Dismiss
+  (`runtime-model.md` section 3, *Nothing above the ceiling is held whole*;
+  ADR-0018, amendment 2026-12-02). Open problem 256 lifts it for a
+  Location that takes large Messages.
 - **`stream_stall`**: how long a send of a fan-out that takes no chunk of
   its Stream holds the sends of the same Stream ahead of it back before
   they leave it behind, to read what it missed from Xmip Storage once it
