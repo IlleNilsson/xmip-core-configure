@@ -49,6 +49,9 @@ promote = { workspace = true, default-features = false }
 demote = { workspace = true, default-features = false }
 contract = { workspace = true }
 process = { workspace = true }
+# The chain a Send Location's identity is resolved through and the words
+# its levels are said in (`presenting`; ADR-0019 clause 3).
+send = { workspace = true }
 
 [features]
 # The test cluster every Rust test takes its cluster's and nodes' names from

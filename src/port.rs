@@ -50,12 +50,16 @@
 //! carries and sends its large Messages in a lane of their own, and routes
 //! a large Message only to a destination that takes them.
 
-use route::Subscriber;
 use serde::{Deserialize, Serialize};
 
 use crate::LocationSettings;
-use crate::application::SendPortGroup;
 use crate::step::Attached;
+
+/// Which destination and which Receive Location take large Messages, the
+/// switch's rules (`large.rs`).
+mod large;
+
+pub use large::{receives_large, takes_large};
 
 /// A Receive Port as designed: its name, what it attaches
 /// ([`crate::step`]) and the Correlation it names.
@@ -122,58 +126,24 @@ pub const ALLOW_LARGE_MESSAGE: &str = "allow_large_message";
 /// editor's hover and a designer show beside the key (`xmip-core-operate`'s
 /// `design::keys`), as [`crate::ConfiguredLocation::MEANINGS`] says a
 /// Location's.
-pub const MEANINGS: [(&str, &str); 1] = [(
-    ALLOW_LARGE_MESSAGE,
-    "Whether it takes large Messages, those over the node's ceiling ([tuning] \
-     whole_chunks). Off, the default: a Receive Location refuses one before its sender \
-     is told, and routing never sends one to this Send Port; one nothing takes is a Dead \
-     Message saying why. On: it streams a Message whatever its size, and the node \
-     refuses to start it where a step it configures holds a Message whole — a \
-     Correlation keyed on the content, a Send Location whose transport gathers. Routing \
-     reads nothing of a large Message's content, so a filter on it declines, saying why. \
-     Every Message it takes, small ones too, takes the node's large lane ([tuning] \
-     large_threads, large_chunks_per_thread), apart from the rest. A Receive Location \
-     takes them only where its Receive Port does too; a Send Port's Send Locations take \
-     its switch; a Send Port Group takes them where every Port in it does.",
-)];
-
-/// Whether `destination` takes large Messages, among `send_ports` and
-/// `groups`: a Send Port switched on, or a Send Port Group of one Port at
-/// least, every Port in it switched on. A Work Process takes none (open
-/// problem 256): routing sends a Message over the node's ceiling only
-/// where this holds.
-#[must_use]
-pub fn takes_large(
-    destination: &Subscriber,
-    send_ports: &[DesignedSendPort],
-    groups: &[SendPortGroup],
-) -> bool {
-    let port = |name: &str| {
-        send_ports
-            .iter()
-            .any(|port| port.name == name && port.allow_large_message)
-    };
-    match destination {
-        Subscriber::SendPort(name) => port(name),
-        Subscriber::SendGroup(name) => {
-            groups
-                .iter()
-                .find(|group| &group.name == name)
-                .is_some_and(|group| {
-                    !group.send_ports.is_empty() && group.send_ports.iter().all(|one| port(one))
-                })
-        }
-        Subscriber::WorkProcess(_) => false,
-    }
-}
-
-/// Whether the Receive Location `location` takes large Messages at a
-/// Receive Port that says `port` of them: only where both say so, the one
-/// rule a design and a binding ask (open problem 256).
-#[must_use]
-pub const fn receives_large(port: bool, location: &DesignedReceiveLocation) -> bool {
-    port && location.allow_large_message
-}
+pub const MEANINGS: [(&str, &str); 2] = [
+    (
+        ALLOW_LARGE_MESSAGE,
+        "Whether it takes large Messages, those over the node's ceiling ([tuning] \
+         whole_chunks). Off, the default: a Receive Location refuses one before its sender \
+         is told, and routing never sends one to this Send Port; one nothing takes is a \
+         Dead Message saying why. On: it streams a Message whatever its size, and the node \
+         refuses to start it where a step it configures holds a Message whole — a \
+         Correlation keyed on the content, a Send Location whose transport gathers. \
+         Routing reads nothing of a large Message's content, so a filter on it declines, \
+         saying why. Every Message it takes, small ones too, takes the node's large lane \
+         ([tuning] large_threads, large_chunks_per_thread), apart from the rest. A Receive \
+         Location takes them only where its Receive Port does too; a Send Port's Send \
+         Locations take its switch; a Send Port Group takes them where every Port in it \
+         does.",
+    ),
+    (crate::presenting::PARTY, crate::presenting::PORT_PARTY),
+];
 
 /// How far Xmip interprets the content (`runtime-model.md` section 7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -285,6 +255,25 @@ pub struct DesignedSendPort {
     /// ([`ALLOW_LARGE_MESSAGE`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_large_message: bool,
+    /// The Party whose `send` identities the Send Locations it leaves by
+    /// present where they name none ([`crate::presenting`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party: Option<String>,
+}
+
+impl DesignedSendPort {
+    /// The Send Locations it leaves by, in the order they are tried: those
+    /// its `send_locations` names, or, naming none, the one a binding
+    /// gives it, named as the Port (ADR-0064). The one rule the runtime
+    /// sends by and a Send Location's identity is resolved by.
+    #[must_use]
+    pub fn leaves_by(&self) -> Vec<&str> {
+        if self.send_locations.is_empty() {
+            vec![self.name.as_str()]
+        } else {
+            self.send_locations.iter().map(String::as_str).collect()
+        }
+    }
 }
 
 /// What a Port or Location as designed attaches.

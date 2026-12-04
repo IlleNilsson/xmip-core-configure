@@ -41,6 +41,7 @@ pub mod operate;
 pub mod party;
 pub mod placed;
 pub mod port;
+pub mod presenting;
 pub mod section;
 pub mod service;
 pub mod settings;
@@ -250,7 +251,11 @@ pub fn document_kind(source: &str) -> DocumentKind {
 /// amendment 2026-10-28). `secret` names the secret the Location presents to
 /// the party it connects to — by name, never the secret, which the
 /// Administration Database keeps (ADR-0019, amendment 2026-10-29) — and is
-/// absent where it presents none.
+/// absent where it presents none. `party` names, on a Send Location, the
+/// Party whose `send` identities it presents instead, the first holder
+/// found on the Location, its Send Port, its Send Port Group, then Xmip's
+/// own ([`presenting`]; ADR-0019 clause 3, amendment 2026-12-03); a
+/// Location names one of the two, never both.
 /// `settings` is what the transport takes beyond the address, `contract` the
 /// contract module a Stream is held to and `contract_settings` what that
 /// takes: each table read through its technology's own declaration
@@ -267,6 +272,8 @@ pub struct ConfiguredLocation {
     pub address: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contract: Option<String>,
     #[serde(default, skip_serializing_if = "LocationSettings::is_empty")]
@@ -297,12 +304,16 @@ pub struct ConfiguredLocation {
 impl ConfiguredLocation {
     /// What a Location's keys mean, in the words an editor's hover and a
     /// designer show beside the key (`xmip-core-operate`'s `design::keys`).
-    pub const MEANINGS: [(&'static str, &'static str); 1] = [(
-        "secret",
-        "The name of the secret the Location presents to the party it connects to, \
-         never the secret itself: the Administration Database keeps it, a password, \
-         a key or a certificate.",
-    )];
+    pub const MEANINGS: [(&'static str, &'static str); 2] = [
+        (
+            "secret",
+            "The name of the secret the Location presents to the party it connects to, \
+             never the secret itself: the Administration Database keeps it, a password, \
+             a key or a certificate. Its own, found first: a Send Location naming it \
+             presents it, whatever its Send Port or Send Port Group names.",
+        ),
+        (presenting::PARTY, presenting::LOCATION_PARTY),
+    ];
 }
 
 /// `accept`: the closed set a Receive Location authenticates (ADR-0019

@@ -201,8 +201,9 @@ fn section_problems(
 /// ([`crate::party::accepted_problems`]), an Application the node binds and
 /// was not given,
 /// a bound Application's own problems, a Location or Work Process it does
-/// not declare, and a Subscription, Location or Work Process name two of
-/// them share on this node.
+/// not declare, a Subscription, Location or Work Process name two of
+/// them share on this node, and whose identities a Send Location presents
+/// where that cannot be said ([`crate::presenting::problems`]).
 pub fn bind(
     document: &XmipConfigurationDocument,
     applications: &[XmipApplication],
@@ -302,6 +303,7 @@ pub fn bind(
     }
 
     once_on_the_node(document, &bound, &mut problems);
+    problems.extend(crate::presenting::problems(document, &bound));
 
     if problems.is_empty() {
         Ok(bound)

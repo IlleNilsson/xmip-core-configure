@@ -106,6 +106,11 @@ pub struct SendPortGroup {
     /// succeeded or failed (`crate::correlation`; the owner, 2026-10-27).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correlation: Option<String>,
+    /// The Party whose `send` identities the Send Locations of its Send
+    /// Ports present where they and their Port name none
+    /// ([`crate::presenting`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party: Option<String>,
 }
 
 impl XmipApplication {
