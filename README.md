@@ -28,7 +28,9 @@ they take large Messages, over the node's ceiling (`allow_large_message`,
 off by default; a Location takes them only where its Port does too, and a
 Send Port Group where every Port it holds does — `port.rs`, `binding.rs`;
 ADR-0018, amendment 2026-12-03), and `[tuning]` sizes the node's large
-lane (`large_threads`, `large_chunks_per_thread`). A Work Process names its compiled flow by `module` and `unit`. Each is a problem
+lane (`large_threads`, `large_chunks_per_thread`) and how load is said
+(`pressure_window`, `exhausted_share`; ADR-0076 clause 2). A Work Process
+names its compiled flow by `module` and `unit`. Each is a problem
 of the Application, refused at startup phase 3, and held in the runtime's
 execution tree. The designer's view of an Application and of the cluster's
 file, and every edit it makes, are xmip-core-operate's `design`, reached by

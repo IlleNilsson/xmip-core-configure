@@ -438,6 +438,8 @@ send_chunks_per_thread = 16                 # 1 to 65536
 large_threads = 4                           # large Messages carried and sent at once, 1 to 4096
 large_chunks_per_thread = 16                # 1 to 65536
 stream_stall = "100ms"                      # how long a send taking nothing holds its Stream's others back
+pressure_window = "1m"                      # how long pressure lasts before a resource is Stressed
+exhausted_share = 90                        # percent of its most held when Exhausted, 1 to 100
 storage_timeout = "5s"                      # each connect and read to a Storage node
 storage_pass_over = "5s"                    # how long one that did not answer waits its turn
 storage_wait = "1m"                         # the longest a Storage node holds one node's wait
@@ -560,6 +562,17 @@ connect_retransmissions = 1                 # how often an unanswered SYN goes a
   they leave it behind, to read what it missed from Xmip Storage once it
   takes again. While it keeps taking it is waited for, however slowly
   (ADR-0018, amendment 2026-10-27). The 100 ms is a draft for the owner.
+- **`pressure_window`** and **`exhausted_share`**: how the node says load.
+  Each resource it bounds — a pool's threads, the Send pool's places, the
+  Work pool's turns, a lane's carries and byte budgets — is Working while
+  work waits for room in it and it keeps up, Stressed where that work
+  never cleared across `pressure_window`, ends no smaller than it began
+  and the oldest of it waited the whole window, and Exhausted where it is
+  Stressed holding `exhausted_share` percent of its most or more; never
+  from a queue's depth alone. A minute and ninety by default: a burst a
+  queue absorbs clears within a minute, and with under a tenth left a
+  resource cannot take in the burst that strained it (ADR-0076, clause 2;
+  ADR-0031, amendment 2026-12-03, pressure).
 - **`send_lease`** and **`send_scan`**: how long a claim on a Message holds
   before it lapses unless renewed, and how often the queues of the Send
   Ports this node sends are read for unclaimed Messages (`runtime-model.md`
